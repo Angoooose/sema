@@ -121,7 +121,7 @@ def test_evaluate_ranks_types_and_never_matches_a_coin_to_itself():
     assert narrow["gallery"]["collections"] == {"ans": 3} and narrow["held_out"]["queries"] == 1
     found = evaluate.coin_found(specimens, views, [True] * (len(views) - 1) + [False])
     assert found["princeton"] == {"pictures": 6, "found": 1.0} and found["ans"]["found"] == 6 / 7
-    text = evaluate.markdown({"release": "r", "model": "m", "resolution": 224, "coin_found": found, **report})
+    text = evaluate.markdown({"dataset": "d", "model": "m", "resolution": 224, "coin_found": found, **report})
     assert "Held-out collections" in text and "Design top 10" in text
 
 
@@ -133,7 +133,7 @@ def test_doubtful_labels_are_graded_apart():
     views = [(s.id, side) for s in specimens for side in ("obverse", "reverse")]
     report = evaluate.evaluate(specimens, views, np.ones((8, 2), dtype=np.float32), log=lambda *_: None)
     assert report["held_out"]["queries"] == 1 and report["doubtful"]["queries"] == 1
-    text = evaluate.markdown({"release": "r", "model": "m", "resolution": 224, "coin_found": {}, **report})
+    text = evaluate.markdown({"dataset": "d", "model": "m", "resolution": 224, "coin_found": {}, **report})
     assert "Held-out coins with doubtful labels" in text and "crro coins at princeton" in text
 
 
@@ -271,3 +271,80 @@ def test_training_saves_and_resumes(tmp_path, monkeypatch):
     settings.epochs = 2
     history = train.train(specimens, tmp_path, tmp_path / "run", settings, **quiet)
     assert [row["epoch"] for row in history] == [0, 1, 2]
+
+
+def test_data_keeps_photographed_coins_of_usable_collections(tmp_path):
+    import sqlite3
+
+    import pyoxigraph as ox
+
+    from sema.catalogue import build
+
+    turtle = """
+    @prefix nmo: <http://nomisma.org/ontology#> . @prefix void: <http://rdfs.org/ns/void#> .
+    @prefix skos: <http://www.w3.org/2004/02/skos/core#> . @prefix dcterms: <http://purl.org/dc/terms/> .
+    @prefix foaf: <http://xmlns.com/foaf/0.1/> . @prefix nm: <http://nomisma.org/id/> .
+    <http://numismatics.org/ocre/> a void:Dataset ; dcterms:title "OCRE" .
+    <http://museum.example/> a void:Dataset ; dcterms:title "Open museum" ;
+        dcterms:license <https://creativecommons.org/publicdomain/zero/1.0/> .
+    <http://closed.example/> a void:Dataset ; dcterms:title "Closed museum" .
+    nm:tiberius a foaf:Person ; skos:prefLabel "Tiberius"@en .
+    nm:aureus skos:prefLabel "Aureus"@en .
+    nm:lugdunum skos:prefLabel "Lugdunum"@en .
+    <http://numismatics.org/ocre/id/ric.1(2).tib.30> a nmo:TypeSeriesItem ; void:inDataset <http://numismatics.org/ocre/> ;
+        nmo:hasMint nm:lugdunum ; nmo:hasDenomination nm:aureus ;
+        nmo:hasObverse [ nmo:hasPortrait nm:tiberius ; nmo:hasLegend "TI CAESAR" ] ;
+        nmo:hasReverse [ dcterms:description "Livia seated"@en ] .
+    <http://numismatics.org/ocre/id/ric.1(2).tib.29> a nmo:TypeSeriesItem ; void:inDataset <http://numismatics.org/ocre/> ;
+        dcterms:isReplacedBy <http://numismatics.org/ocre/id/ric.1(2).tib.30> .
+    <http://museum.example/1> a nmo:NumismaticObject ; void:inDataset <http://museum.example/> ;
+        nmo:hasTypeSeriesItem <http://numismatics.org/ocre/id/ric.1(2).tib.29> ;
+        nmo:hasObverse [ foaf:depiction <http://museum.example/1o.jpg> ] .
+    <http://museum.example/2> a nmo:NumismaticObject ; void:inDataset <http://museum.example/> ;
+        nmo:hasTypeSeriesItem <http://numismatics.org/ocre/id/ric.1(2).tib.30> .
+    <http://closed.example/3> a nmo:NumismaticObject ; void:inDataset <http://closed.example/> ;
+        nmo:hasTypeSeriesItem <http://numismatics.org/ocre/id/ric.1(2).tib.30> ;
+        foaf:depiction <http://closed.example/3.jpg> .
+    """
+    store = ox.Store()
+    store.load(turtle.encode(), format=ox.RdfFormat.TURTLE)
+    config = {"corpora": {"ocre": {"dataset": "http://numismatics.org/ocre/", "id_path": "/ocre/id/"}}}
+    policy = {"licences": ["publicdomain"], "excluded": {"http://closed.example/": "terms forbid it"}}
+    db = sqlite3.connect(tmp_path / "d.sqlite")
+    db.executescript(build.SCHEMA)
+    builder = build.Builder(build.Graph(store), db, config, log=lambda *a: None)
+    builder.datasets()
+    builder.specimens(builder.types("ocre", config["corpora"]["ocre"]))
+    info = build.keep(db, policy)
+
+    # The coin with a photo follows its retired type to the replacement; the one without a photo,
+    # and the excluded museum's coin, are dropped.
+    assert db.execute("SELECT type_id FROM specimen_type").fetchall() == [("ocre/ric.1(2).tib.30",)]
+    assert db.execute("SELECT side, url FROM image").fetchall() == [("obverse", "http://museum.example/1o.jpg")]
+    assert db.execute("SELECT mint_id, obv_legend, rev_description FROM coin_type").fetchall() == [
+        ("lugdunum", "TI CAESAR", "Livia seated")]
+    assert db.execute("SELECT person_id, role FROM type_person").fetchall() == [("tiberius", "portrait_obverse")]
+    assert info["used"] == [("Open museum", 1)]
+    assert ("Closed museum", "terms forbid it") in info["left_out"]
+
+
+def test_dataset_is_unpacked_once_and_when_replaced(tmp_path):
+    import gzip, os, sqlite3
+    import pytest
+    from sema import dataset
+    with pytest.raises(SystemExit, match="sema data"):
+        dataset.locate(tmp_path, log=lambda *_: None)
+    raw = tmp_path / "raw.sqlite"
+    db = sqlite3.connect(raw)
+    db.executescript("""CREATE TABLE readme (key TEXT, value TEXT); CREATE TABLE specimen (id TEXT, dataset_id TEXT);
+                        INSERT INTO readme VALUES ('built_at', '2026-11-22T04:48:25+00:00');
+                        INSERT INTO specimen VALUES ('a', 'ans'), ('b', 'ans'), ('c', 'vienna');""")
+    db.commit(); db.close()
+    packed = tmp_path / "dataset.sqlite.gz"
+    packed.write_bytes(gzip.compress(raw.read_bytes()))
+    found = dataset.locate(tmp_path, log=lambda *_: None)
+    assert dataset.describe(found) == "built 2026-11-22, 2 collections"
+    stamp = found.stat().st_mtime_ns
+    assert dataset.locate(tmp_path, log=lambda *_: None).stat().st_mtime_ns == stamp     # not unpacked twice
+    os.utime(packed, (found.stat().st_mtime + 10, found.stat().st_mtime + 10))            # a newer copy arrives
+    assert dataset.locate(tmp_path, log=lambda *_: None).stat().st_mtime_ns != stamp

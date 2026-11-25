@@ -1,0 +1,84 @@
+# What `sema data` builds from: the catalogues coin types come from, and how each collection's
+# photos may be used. Keys under model_photos and image_overrides are Nomisma dataset URIs.
+
+nomisma:
+  endpoint: https://nomisma.org/query        # SPARQL; GET only
+  dump: https://nomisma.org/nomisma.org.ttl  # concepts: people, mints, denominations
+  licence: CC BY 4.0
+
+# The type catalogues labels come from. Specimens are fetched in groups of type IDs; the regex's
+# first group is the group key ('ric.2.tr.147' -> 'ric.2.').
+corpora:
+  ocre:
+    name: Online Coins of the Roman Empire
+    dataset: http://numismatics.org/ocre/
+    id_path: /ocre/id/
+    specimen_group: '^([^.]+\.[^.]+\.)'
+  crro:
+    name: Coinage of the Roman Republic Online
+    dataset: http://numismatics.org/crro/
+    id_path: /crro/id/
+    specimen_group: '^(rrc-\d)'
+  pella:
+    name: Coinage of the Macedonian Kings of the Argead Dynasty
+    dataset: http://numismatics.org/pella/
+    id_path: /pella/id/
+    specimen_group: '^([^.]+\.[^.])'
+  agco:
+    name: Antigonid Coinage Online
+    dataset: http://numismatics.org/agco/
+    id_path: /agco/id/
+    specimen_group: '^([^.]+\.[^.])'
+  sco:
+    name: Seleucid Coins Online
+    dataset: http://numismatics.org/sco/
+    id_path: /sco/id/
+    specimen_group: '^([^.]+\.[^.])'
+  pco:
+    name: Ptolemaic Coins Online
+    dataset: http://numismatics.org/pco/
+    id_path: /pco/id/
+    specimen_group: '^([^.]+\.[^.])'
+  bigr:
+    name: Bactrian and Indo-Greek Coinage
+    dataset: https://numismatics.org/bigr/
+    id_path: /bigr/id/
+    specimen_group: '^([^.]+\.[^.])'
+  # Greek city coinage (University of Oxford). IDs are mint + reference: grouped by first letter.
+  iris:
+    name: IRIS typology of Greek coinage
+    dataset: https://greekcoinage.org/iris/
+    id_path: /iris/id/
+    specimen_group: '^([a-z0-9])'
+
+# What the model may be trained on. Weights trained on this are shared under CC BY-NC-SA 4.0, so
+# non-commercial licences qualify. Not here: no-derivatives licences, and CC BY-SA, whose
+# share-alike terms can't be combined with non-commercial ones. Licences are matched as substrings
+# of the collection's licence URL.
+training:
+  licences:
+    - odbl
+    - publicdomain
+    - cc0
+    - /by/
+    - /by-nc/
+    - /by-nc-sa/
+  # Left out whatever their licence says. Keys are Nomisma dataset URIs.
+  excluded:
+    http://bnf.fr/: CC BY on the data, but the BnF disputes reuse of its photographs
+    https://www.corpus-nummorum.eu/: an aggregator; its copyright page says to ask each photo's rights holder
+    https://www.kbr.be: declares CC BY-NC, but its website requires permission for any reuse
+  # Declared usable, but not confirmed on the collection's own website (checked 2026-11-24).
+  # Delete a line once someone has read that collection's terms.
+  unconfirmed:
+    https://www.britishmuseum.org/: CC BY-NC-SA 4.0 only on content marked with the CC logo, and its copyright page asks text and data mining to be cleared with permissions@britishmuseum.org (not yet asked)
+    https://www.mupreva.org/nomisma/data: website unreachable
+    http://gams.uni-graz.at/numis: no licence statement found on its website
+# Where an institution's image terms differ from its dataset licence.
+# Keys are Nomisma dataset URIs.
+
+# Where an institution's image terms differ from its dataset licence.
+image_overrides:
+  http://numismatics.org/search/:
+    image_licence: Public domain for objects made before 1925 (ANS statement; written confirmation pending)
+
