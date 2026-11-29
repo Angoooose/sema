@@ -86,6 +86,29 @@ uv run sema export --weights runs/s224-from-b336/best.pt --teacher runs/b336-34c
 
 The files land in `runs/<time>-export/`. They carry the same licence as the weights.
 
+### Releasing to the site
+
+The models are called Sema: a release such as Sema 1.0 is the small model the browser runs (Sema 1
+Small) and the index made with the large one (Sema 1 Base). The major number changes with new
+weights, since an index only works with the model it was made for; the minor number with a new
+index from the same weights (not supported by `export` yet).
+
+Mark an export as a release, then publish it from `site/`:
+
+```sh
+uv run sema release runs/<time>-export --release 1.0     # writes manifest.json and LICENSE
+```
+
+`release` checks the dataset in `data/` is the one the export was made from, since the licence
+credits its collections. The manifest lists only what the browser needs (the one-byte model, the
+index and the licence) with their sha256. `sema:publish` uploads those files to
+`https://assets.angoose.dev/sema/<release>/` and refuses a release number already published:
+files there are cached as immutable, so a release never changes. Then set `SEMA_RELEASE` in the
+site.
+
+The bucket is set up once: create `angoose-assets`, connect `assets.angoose.dev` to it, and apply
+`site/r2-cors.json` with `wrangler r2 bucket cors set angoose-assets --file r2-cors.json`.
+
 Two more commands look closer at a model, the untrained one by default or a trained one with
 `--weights runs/finetune/best.pt`:
 
