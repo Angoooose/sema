@@ -27,14 +27,16 @@ def _collections(args) -> None:
         chosen = [r for r in rows if r["role"] == role]
         print(f"\n{role}: {len(chosen)} collections, {sum(r['coins'] for r in chosen):,} coins")
         for r in chosen:
-            print(f"  {r['coins']:>7,}  {r['collection']:<32.32}  {r['licence']}")
+            print(f"  {r['coins']:>7,}  {r['collection']:<32.32}  {r['basis']}")
 
 
 def _data(args) -> None:
     from .catalogue.build import build
     out, info = build(Path(args.data), Path(args.config), refresh=args.refresh)
-    print(f"{out} ({out.stat().st_size / 1e6:.1f} MB): "
-          f"{sum(n for _, n in info['used']):,} photographed coins from {len(info['used'])} collections")
+    print(f"{out} ({out.stat().st_size / 1e6:.1f} MB)")
+    for use in ("train", "test"):
+        chosen = [(name, n) for name, u, n in info["used"] if u == use]
+        print(f"  {use}: {sum(n for _, n in chosen):,} photographed coins from {len(chosen)} collections")
     for name, why in info["left_out"]:
         print(f"  left out: {name[:48]:<48} {why}")
     print("It holds non-commercial data: don't publish it.")

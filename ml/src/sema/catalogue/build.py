@@ -1,14 +1,21 @@
 """`sema data`: build data/dataset.sqlite.gz, the one file every other command reads.
 
-It holds every photographed coin from the collections whose licence lets a non-commercial
-project train on their photos, the type each coin belongs to, and the labels and descriptions of
-those types. Which collections qualify is `training` in collections.yaml.
+It holds every photographed coin from the collections the model may use, the type each coin
+belongs to, and the labels and descriptions of those types. How each collection may be used is
+`model_photos` in collections.yaml, decided on the photos' own terms:
+
+- train: trained on and put in the search index, so the released weights and index carry it;
+- test: downloaded only to grade the model, never trained on, indexed or released;
+- exclude, or not listed: left out of this file.
+
+Each collection's use and basis go into the file's dataset table (model_use, model_basis), so the
+release credits each collection with the ground it was used on.
 
 Steps: fetch (fetch.py, cached in data/raw/), load everything into one Oxigraph store, read the
 types and coins out of it, and keep the coins of usable collections with photos.
 
-The file lists photos by URL only, but includes collections under non-commercial licences, so it
-is not for publishing. Weights trained on it must be shared
+The file lists photos by URL only, but includes collections under non-commercial licences and
+photos used under fair use, so it is not for publishing. Weights trained on it must be shared
 under CC BY-NC-SA 4.0, crediting the collections in its dataset table.
 """
 
@@ -29,6 +36,7 @@ import yaml
 from .fetch import Fetcher
 
 NAME = "dataset.sqlite"
+USES = ("train", "test", "exclude")
 NOMISMA_ID = "http://nomisma.org/id/"
 UNCERTAIN = NOMISMA_ID + "uncertain_value"
 NS = {
@@ -45,7 +53,7 @@ PERSON = NS["foaf"] + "Person"
 
 SCHEMA = """
 CREATE TABLE dataset (id TEXT PRIMARY KEY, slug TEXT, name TEXT, data_licence TEXT,
-                      image_licence TEXT);
+                      image_licence TEXT, model_use TEXT, model_basis TEXT);
 CREATE TABLE coin_type (id TEXT PRIMARY KEY, dataset_id TEXT, mint_id TEXT, obv_description TEXT,
                         rev_description TEXT, obv_legend TEXT, rev_legend TEXT);
 CREATE TABLE type_person (type_id TEXT, person_id TEXT, role TEXT, PRIMARY KEY (type_id, person_id, role));
@@ -59,9 +67,12 @@ CREATE TABLE readme (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 
 README = {
     "use": "Training data for Sema, the coin-identification model. Includes collections under "
-           "non-commercial licences: do not publish this file.",
+           "non-commercial licences and photos used under fair use: do not publish this file.",
+    "model_use": "dataset.model_use: 'train' collections are trained on and indexed; 'test' "
+                 "collections only grade the model and must never be trained on or released. "
+                 "dataset.model_basis is the licence or legal ground each is used on.",
     "weights": "Weights trained on this data must be shared under CC BY-NC-SA 4.0, crediting the "
-               "collections in the dataset table, and may not be used commercially.",
+               "train collections in the dataset table, and may not be used commercially.",
     "photographs": "The image table lists photographs by URL only; each stays under its "
                    "collection's terms.",
 }
@@ -300,23 +311,39 @@ class Builder:
                     self._link("image", sid, side, img.value, iiif)
 
 
-def usable(dataset_id: str, licence: str | None, policy: dict) -> tuple[bool, str]:
-    """Whether a collection's photos may be trained on, and why not if not."""
-    for key, prefix in (("excluded", ""), ("unconfirmed", "licence not confirmed: ")):
-        if dataset_id in (policy.get(key) or {}):
-            return False, prefix + policy[key][dataset_id]
-    if licence and any(a.lower() in licence.lower() for a in policy["licences"]):
-        return True, ""
-    return False, "licence does not allow it" if licence else "no licence stated"
+def check_policy(policy: dict) -> dict[str, dict]:
+    """model_photos, checked: every entry has a known use and the fields that use needs. A mistake
+    stops the build rather than quietly using or dropping a collection."""
+    problems = []
+    for uri, entry in (policy or {}).items():
+        use = (entry or {}).get("use")
+        if use not in USES:
+            problems.append(f"{uri}: use should be one of {', '.join(USES)}, not {use!r}")
+            continue
+        wanted = ("reason",) if use == "exclude" else ("photos", "basis", "checked")
+        problems += [f"{uri}: use {use} needs {field}" for field in wanted if not entry.get(field)]
+    if problems:
+        raise SystemExit("collections.yaml model_photos:\n  " + "\n  ".join(problems))
+    return policy
 
 
 def keep(db: sqlite3.Connection, policy: dict) -> dict:
     """Cut the database down to the photographed coins of usable collections, the types those coins
     belong to, and the collections and catalogues involved. Returns what was used and left out."""
-    verdicts = {d: (name or d, *usable(d, licence, policy))
-                for d, name, licence in db.execute("SELECT id, name, data_licence FROM dataset")}
-    db.execute("CREATE TEMP TABLE kept (id TEXT PRIMARY KEY)")
-    db.executemany("INSERT INTO kept VALUES (?)", [(d,) for d, (_, ok, _) in verdicts.items() if ok])
+    names = dict(db.execute("SELECT id, name FROM dataset"))
+    photographed = {d for (d,) in db.execute(
+        "SELECT DISTINCT dataset_id FROM specimen WHERE id IN (SELECT specimen_id FROM image)")}
+    verdicts = {}
+    for d in photographed:
+        entry = policy.get(d)
+        if entry is None:
+            verdicts[d] = (None, "not reviewed: no entry in model_photos")
+        elif entry["use"] == "exclude":
+            verdicts[d] = (None, entry["reason"])
+        else:
+            verdicts[d] = (entry["use"], str(entry["basis"]))
+    db.execute("CREATE TEMP TABLE kept (id TEXT PRIMARY KEY, use TEXT, basis TEXT)")
+    db.executemany("INSERT INTO kept VALUES (?, ?, ?)", [(d, u, b) for d, (u, b) in verdicts.items() if u])
     db.executescript("""
         DELETE FROM specimen WHERE dataset_id NOT IN (SELECT id FROM kept)
                                 OR id NOT IN (SELECT specimen_id FROM image);
@@ -325,6 +352,8 @@ def keep(db: sqlite3.Connection, policy: dict) -> dict:
         DELETE FROM coin_type WHERE id NOT IN (SELECT type_id FROM specimen_type);
         DELETE FROM type_person WHERE type_id NOT IN (SELECT id FROM coin_type);
         DELETE FROM type_denomination WHERE type_id NOT IN (SELECT id FROM coin_type);
+        UPDATE dataset SET model_use = (SELECT use FROM kept WHERE kept.id = dataset.id),
+                           model_basis = (SELECT basis FROM kept WHERE kept.id = dataset.id);
         DELETE FROM dataset WHERE id NOT IN (SELECT dataset_id FROM specimen)
                               AND id NOT IN (SELECT dataset_id FROM coin_type);
     """)
@@ -338,14 +367,15 @@ def keep(db: sqlite3.Connection, policy: dict) -> dict:
     """)
     coins = dict(db.execute("SELECT dataset_id, count(*) FROM specimen GROUP BY 1"))
     return {
-        "used": sorted(((verdicts[d][0], n) for d, n in coins.items()), key=lambda r: -r[1]),
-        "left_out": sorted((name, why) for name, ok, why in verdicts.values() if not ok),
+        "used": sorted(((names.get(d) or d, verdicts[d][0], n) for d, n in coins.items()),
+                       key=lambda r: (r[1], -r[2])),
+        "left_out": sorted((names.get(d) or d, why) for d, (use, why) in verdicts.items() if not use),
     }
 
 
 def build(data_dir: Path, config_path: Path, refresh: bool = False, log=print) -> tuple[Path, dict]:
     config = yaml.safe_load(config_path.read_text(encoding="utf-8"))
-    policy = config["training"]
+    policy = check_policy(config.get("model_photos"))
     raw = data_dir / "raw"
 
     log("fetch")
