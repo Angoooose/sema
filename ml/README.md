@@ -1,156 +1,52 @@
-# Sema
+# How Sema 1 was made
 
-Work towards identifying a coin's type from a photograph. This folder is its own Python project:
-it reads one data file, built by `sema data`, and nothing else from the repo.
+These are the steps that made Sema 1.0, for anyone checking or extending the work. What the
+model is and how well it works is in the [README](../README.md) at the top of the repository.
+How each step works is described at the top of its module in `src/sema/`.
 
-## Get the data
+Requires [uv](https://docs.astral.sh/uv/). Training uses an NVIDIA GPU or Apple Metal if there
+is one.
 
-Build the data file, in `ml/`:
-
-```sh
-uv run sema data      # writes data/dataset.sqlite.gz (about 20 MB)
-```
-
-It reads the coin types of eight catalogues (OCRE, CRRO, PELLA, AGCO, SCO, PCO, BIGR and IRIS),
-and the museum coins linked to them with their photo links, from [Nomisma](https://nomisma.org)'s
-SPARQL endpoint. The answers are kept in `data/raw/`, about 700 MB, so the endpoint is asked once.
-Copy the file into `ml/data/` on any other machine that trains; every command below reads it
-from there and unpacks it by itself.
-
-The file lists photographed coins from the collections the model may use. That is decided in one
-place, `model_photos` in `collections.yaml`: one entry per collection, on its photos' own terms
-(not its data licence), saying whether it is trained on (`train`), only graded against (`test`)
-or left out (`exclude`), on what basis, and when that was checked. A collection with no entry is
-left out. Each collection's use and basis travel in the file's dataset table, so the commands that
-read it never need `collections.yaml`; a file made before that is refused.
-
-It includes collections under non-commercial licences and photos used under US fair use, so
-**don't publish the file, and share weights trained on it only under CC BY-NC-SA 4.0, crediting
-the collections**. Such weights can never be used commercially.
-
-## Run
-
-Requires [uv](https://docs.astral.sh/uv/). An NVIDIA GPU is used if there is one (Windows or
-Linux); a Mac uses Metal.
+## Data
 
 ```sh
-cd ml
 uv sync
-uv run sema collections   # what is in the dataset, and how each collection is used
-uv run sema download      # fetch the photos; safe to stop and rerun
-uv run sema train         # writes runs/finetune/: report.md, best.pt, last.pt
+uv run sema data          # data/dataset.sqlite.gz, about 20 MB
+uv run sema collections   # what is in it, and how each collection is used
+uv run sema download      # the photos; safe to stop and rerun
 ```
 
-`train` fine-tunes the model on the gallery collections and, after every pass over the pictures,
-grades it on the held-out collections. Pass 0 in its report is the untrained model, so every
-later row can be read against it.
+`sema data` reads the types of eight catalogues, and the museum coins linked to them with their
+photo links, from Nomisma's SPARQL endpoint, and keeps the answers in `data/raw/` (about 700 MB)
+so the endpoint is asked once. Which collections the file includes, and whether each is trained
+on, only graded against or left out, is `model_photos` in `collections.yaml`.
 
-It is safe to interrupt. Progress is saved every ten minutes and after each pass; run the same
-command again and it resumes. Choose `--epochs` before starting: raising it on a resumed run
-works, but the step size, which eases down to zero by the last pass, jumps back up.
+The file includes non-commercial and fair-use photos. Don't publish it, and share anything
+trained on it only under CC BY-NC-SA 4.0.
 
-### Teaching the small model from a large one
-
-A browser can only run the small model, but the gallery is embedded offline, where a large model
-costs nothing. `train --teacher` trains the small model to place a photo where the large one
-would, so a query embedded by the small model can search a gallery embedded by the large one:
+## Training
 
 ```sh
-uv run sema train --name b336-34c --model vit_base_patch14_reg4_dinov2.lvd142m --resolution 336
-uv run sema train --name s224-from-b336 --teacher runs/b336-34c/best.pt --init runs/s224-34c/best.pt
+uv run sema train --name sema1-base --model vit_base_patch14_reg4_dinov2.lvd142m --resolution 336
+uv run sema train --name sema1-small-start
+uv run sema train --name sema1-small --teacher runs/sema1-base/best.pt --init runs/sema1-small-start/best.pt
 ```
 
-Its report grades each pass three ways: "mixed" (small model on the query, large model on the
-gallery, which is how it will be used), the small model alone, and the large model alone. The
-large model looks at every batch, so a pass takes several times longer than plain training;
-`--cached-teacher` uses its saved vectors instead, which is much faster and a weaker method.
-The approach and the papers it follows are described in `src/sema/distil.py`.
+Base is fine-tuned first. Small is fine-tuned on its own, then taught by Base to land in Base's
+space. A run resumes if you give the same command again, and its `report.md` grades every pass
+on the held-out collections, which are never trained on or indexed.
 
-### Sizing the search index
-
-A browser has to download the gallery's vectors to search them, and as the model gives them they
-are far too large. `index` measures what each way of shrinking them costs on the held-out
-collections: fewer coins per type, fewer numbers per vector, fewer bits per number.
+## Release
 
 ```sh
-uv run sema index --weights runs/s224-from-b336/best.pt --teacher runs/b336-34c/best.pt
+uv run sema export --weights runs/sema1-small/best.pt --teacher runs/sema1-base/best.pt
+uv run sema release runs/<time>-export --release 1.0
+uv run sema upload runs/<time>-export      # to Hugging Face; needs `hf auth login`
 ```
 
-Give `--teacher` exactly as it was given to `train`, so the gallery vectors saved then are reused.
-The methods are described in `src/sema/index.py`.
+`export` builds the index, writes the browser model and grades both as the browser uses them.
+`release` adds the manifest and a LICENSE crediting every collection trained on. The major
+release number changes with new weights, the minor number with a new index from the same weights.
 
-### Exporting for the browser
-
-`export` writes the search index (one averaged vector per type, in the form `index` showed to be
-smallest without loss) and the query model in ONNX at three sizes, then grades each size against
-the index through ONNX Runtime, the engine a browser uses:
-
-```sh
-uv run sema export --weights runs/s224-from-b336/best.pt --teacher runs/b336-34c/best.pt
-```
-
-The files land in `runs/<time>-export/`. They carry the same licence as the weights.
-
-### Releasing to the site
-
-The models are called Sema: a release such as Sema 1.0 is the small model the browser runs (Sema 1
-Small) and the index made with the large one (Sema 1 Base). The major number changes with new
-weights, since an index only works with the model it was made for; the minor number with a new
-index from the same weights (not supported by `export` yet).
-
-Mark an export as a release, then publish it from `site/`:
-
-```sh
-uv run sema release runs/<time>-export --release 1.0     # writes manifest.json and LICENSE
-```
-
-`release` checks the dataset in `data/` is the one the export was made from, since the licence
-credits its collections. The manifest lists only what the browser needs (the one-byte model, the
-index and the licence) with their sha256. `sema:publish` uploads those files to
-`https://assets.angoose.dev/sema/<release>/` and refuses a release number already published:
-files there are cached as immutable, so a release never changes. Then set `SEMA_RELEASE` in the
-site.
-
-The bucket is set up once: create `angoose-assets`, connect `assets.angoose.dev` to it, and apply
-`site/r2-cors.json` with `wrangler r2 bucket cors set angoose-assets --file r2-cors.json`.
-
-Two more commands look closer at a model, the untrained one by default or a trained one with
-`--weights runs/finetune/best.pt`:
-
-```sh
-uv run sema baseline      # the full report: by museum, by catalogue, by photos per type
-uv run sema diagnose      # colour, rotation, and a sheet of missed coins (misses.png)
-```
-
-For a five-minute trial of any command, add `--sample-types 25`. With so few types to choose
-from its scores are far too high to mean anything; it only shows that everything runs.
-
-## What is measured
-
-1. Every photo is cut down to the coin (the largest roundish object that stands out from the
-   background) and turned into a vector, obverse and reverse separately.
-2. The `train` collections form the gallery, which is also what the model trains on. The `test`
-   collections are held out whole: never trained on, never searched, never released.
-3. Each test coin's two sides are compared with every gallery coin's. Types are ranked by their
-   best-matching coin, and we record where the true type lands.
-
-Many types look alike and differ only in a legend break or a small symbol, so every score is
-given twice: for the exact **type**, and for the **design**, which groups types with the same
-denomination, portrait and reverse description.
-
-Held-out coins whose catalogue links can't be trusted (`DOUBTFUL` in `records.py`) are graded in
-a section of their own and kept out of the held-out score.
-
-Two tests are reported. **Held-out collections** uses coins from museums that are not in the
-gallery, so the photographer, background and lighting are all new; this is the number that
-matters. **Same collection** searches each ANS coin against the others, which is easier but has
-far more coins.
-
-## Memory and disk
-
-Every command sizes itself to the machine. The number of helper processes is chosen from the
-processor cores and the memory free when it starts (`--workers N` overrides it), and if the
-graphics card or the system runs out of memory the batch is halved and the work carries on.
-Photos are cut down to the coin once, into `data/crops/`, and vectors are saved in blocks, so
-`baseline` and `diagnose` also resume after a stop. Photos stay in `data/` and are not
-redistributed.
+`baseline`, `diagnose` and `index` are for looking closer at the data and models. Add
+`--sample-types 25` to any command for a quick trial run.
