@@ -693,7 +693,9 @@ def test_upload_tags_the_release_and_checks_every_file(tmp_path, monkeypatch):
     fake = _FakeHub()
     done = hub.upload(out, "realangoose/sema", api=fake, log=lambda *a: None)
     assert done["tag"] == "v1.0" and done["files"] == 11 and fake.calls[-1] == "tag v1.0 at abc123"
-    assert 'snapshot_download("realangoose/sema", revision="v1.0"' in (out / "hub" / "README.md").read_text()
+    card = (out / "hub" / "README.md").read_text()
+    assert card.count('snapshot_download("realangoose/sema", revision="v1.0"') == 2   # each example fetches its own files
+    assert 'allow_patterns="base/*")\nweights = load_file(f"{folder}/base/model.safetensors")' in card
 
     with pytest.raises(SystemExit, match="already has v1.0"):        # a release never changes
         hub.upload(out, "realangoose/sema", api=fake, log=lambda *a: None)
