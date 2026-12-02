@@ -42,6 +42,13 @@ def _data(args) -> None:
     print("It holds non-commercial data: don't publish it.")
 
 
+def _types(args) -> None:
+    from .catalogue.types import export
+    dataset.locate(Path(args.data))
+    n = export(Path(args.data), Path(args.config), Path(args.index), Path(args.out))
+    print(f"{n:,} types in {args.out}")
+
+
 def _download(args) -> None:
     from .download import download
     _, specimens = _specimens(args)
@@ -203,6 +210,13 @@ def main() -> None:
                           help="the catalogues and how each collection's photos may be used (default %(default)s)")
     building.add_argument("--refresh", action="store_true", help="fetch again instead of using data/raw/")
     building.set_defaults(run=_data)
+    typing = commands.add_parser("types", parents=[common],
+                                 help="write what the site shows for each type in a release's index")
+    typing.add_argument("index", help="the release's index.json")
+    typing.add_argument("--out", default="../site/public/types/1.0",
+                        help="where the files go (default %(default)s)")
+    typing.add_argument("--config", default="collections.yaml")
+    typing.set_defaults(run=_types)
     commands.add_parser("download", parents=[common], help="download the photos (resumable)"
                         ).set_defaults(run=_download)
     commands.add_parser("baseline", parents=[common, machine, grading],

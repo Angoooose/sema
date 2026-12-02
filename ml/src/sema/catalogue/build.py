@@ -373,11 +373,9 @@ def keep(db: sqlite3.Connection, policy: dict) -> dict:
     }
 
 
-def build(data_dir: Path, config_path: Path, refresh: bool = False, log=print) -> tuple[Path, dict]:
-    config = yaml.safe_load(config_path.read_text(encoding="utf-8"))
-    policy = check_policy(config.get("model_photos"))
+def load(data_dir: Path, config: dict, store_dir: Path, refresh: bool = False, log=print) -> ox.Store:
+    """Fetch what data/raw/ lacks, and load all of it into a fresh Oxigraph store at store_dir."""
     raw = data_dir / "raw"
-
     log("fetch")
     fetcher = Fetcher(config, refresh=refresh)
     files = fetcher.concepts(raw)
@@ -385,11 +383,18 @@ def build(data_dir: Path, config_path: Path, refresh: bool = False, log=print) -
         files += fetcher.corpus(raw, key, corpus, log=log)
 
     log(f"load ({len(files):,} files)")
-    store_dir = data_dir / "store"
     shutil.rmtree(store_dir, ignore_errors=True)
     store = ox.Store(str(store_dir))
     for path in files:
         store.bulk_load(path=str(path), format=ox.RdfFormat.TURTLE, lenient=True)
+    return store
+
+
+def build(data_dir: Path, config_path: Path, refresh: bool = False, log=print) -> tuple[Path, dict]:
+    config = yaml.safe_load(config_path.read_text(encoding="utf-8"))
+    policy = check_policy(config.get("model_photos"))
+    store_dir = data_dir / "store"
+    store = load(data_dir, config, store_dir, refresh, log)
 
     log("types and coins")
     out = data_dir / NAME
