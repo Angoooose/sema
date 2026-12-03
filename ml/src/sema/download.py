@@ -1,8 +1,9 @@
 """Download the photos, politely and resumably.
 
 Each photo is fetched once, shrunk to fit SIZE and saved as a JPEG named after a hash of its URL,
-so a second run only fetches what is missing. Each host has its own small team of downloaders,
-so a slow or dead host never holds up the others. A host that keeps failing is paused for a few
+so a second run only fetches what is missing. Hosts are fetched from side by side, but each one
+only a photo at a time, a second or more apart, as its robots.txt allows (see polite.py), so a
+slow or dead host never holds up the others. A host that keeps failing is paused for a few
 minutes, and given up on for the rest of the run only if repeated pauses don't help. Dropped
 connections are retried; a 404 counts against the photo, not the host. Failures are appended to
 download_failures.jsonl as they happen.
@@ -29,10 +30,9 @@ import truststore
 from PIL import Image
 from tqdm import tqdm
 
+from . import polite
 from .records import Photo, Specimen
 
-USER_AGENT = "sema/0.1 (coin photo research; non-commercial)"
-PER_HOST = 3              # downloads at once from one host
 TIMEOUT = httpx.Timeout(30.0, connect=10.0)
 RETRIES = 3
 PAUSE_AFTER = 40          # failures in a row before a host is paused
@@ -41,6 +41,7 @@ PAUSE = 120.0             # seconds; the nth pause in a row lasts n times this
 GIVE_UP_AFTER = 3         # pauses in a row, each followed by more failures, before a host is skipped
 JPEG_QUALITY = 92
 SKIPPED = "host given up on after repeated failures"
+DISALLOWED = "disallowed by robots.txt"
 
 # A 404 or an unreadable file is one photo's problem. A timeout, a reset, a 403 or a 5xx may be the
 # host's, and only those count against it.
@@ -92,9 +93,11 @@ class _Hosts:
             time.sleep(min(remaining, 5.0))
 
 
-def _fetch(client: httpx.Client, hosts: _Hosts, photo: Photo, dest: Path, size: int) -> str | None:
+def _fetch(client: polite.Hosts, hosts: _Hosts, photo: Photo, dest: Path, size: int) -> str | None:
     """Download one photo. Returns None on success, or why it failed."""
     host = urlparse(photo.url).netloc
+    if not client.allowed(photo.url):
+        return DISALLOWED
     error, outcome = "failed", "bad"
     for attempt in range(RETRIES):
         if not hosts.wait(host):
@@ -140,23 +143,27 @@ def _fetch(client: httpx.Client, hosts: _Hosts, photo: Photo, dest: Path, size: 
     return error
 
 
-def download(specimens: list[Specimen], data_dir: Path, size: int = 512, log=print) -> dict:
+def download(specimens: list[Specimen], data_dir: Path, size: int = 512, log=print,
+             env_file: Path = Path(".env")) -> dict:
+    agent = polite.user_agent(env_file)
     images_dir = data_dir / "images"
     collection_of = {p.key: s.collection for s in specimens for p in s.photos}
     todo = [p for s in specimens for p in s.photos if not image_path(images_dir, p.key).exists()]
     total = len(collection_of)
     log(f"{total:,} photos wanted, {total - len(todo):,} already here, {len(todo):,} to download")
     hosts = _Hosts()
-    failed = skipped = 0
+    failed = skipped = disallowed = 0
     lock = threading.Lock()
     log_file = (data_dir / "download_failures.jsonl").open("w", encoding="utf-8")
 
     def work(photo: Photo) -> None:
-        nonlocal failed, skipped
-        error = _fetch(client, hosts, photo, image_path(images_dir, photo.key), size)
+        nonlocal failed, skipped, disallowed
+        error = _fetch(fetcher, hosts, photo, image_path(images_dir, photo.key), size)
         with lock:
             if error == SKIPPED:        # never tried; a rerun picks it up
                 skipped += 1
+            elif error == DISALLOWED:
+                disallowed += 1
             elif error:
                 failed += 1
                 log_file.write(json.dumps({"key": photo.key, "url": photo.url, "error": error,
@@ -171,11 +178,12 @@ def download(specimens: list[Specimen], data_dir: Path, size: int = 512, log=pri
     by_host: dict[str, list[Photo]] = defaultdict(list)
     for photo in todo:
         by_host[urlparse(photo.url).netloc].append(photo)
-    with (httpx.Client(timeout=TIMEOUT, follow_redirects=True, headers={"User-Agent": USER_AGENT},
+    with (httpx.Client(timeout=TIMEOUT, follow_redirects=True, headers={"User-Agent": agent},
                        verify=truststore.SSLContext(ssl.PROTOCOL_TLS_CLIENT)) as client,
           tqdm(total=len(todo), unit="photo", smoothing=0, dynamic_ncols=True,
                disable=not todo) as bar):
-        pools = [ThreadPoolExecutor(PER_HOST) for _ in by_host]
+        fetcher = polite.Hosts(client, agent)
+        pools = [ThreadPoolExecutor(1) for _ in by_host]
         jobs = [[pool.submit(work, p) for p in photos] for pool, photos in zip(pools, by_host.values())]
         for pool in pools:
             pool.shutdown(wait=True)
@@ -192,5 +200,8 @@ def download(specimens: list[Specimen], data_dir: Path, size: int = 512, log=pri
         log(f"  {collection:<12} {have[collection]:>8,} of {wanted[collection]:,}")
     if hosts.dead:
         log(f"gave up on: {', '.join(sorted(hosts.dead))}")
+    if disallowed:
+        log(f"{disallowed:,} left alone: disallowed by their host's robots.txt")
     log(f"{failed:,} failed (see download_failures.jsonl), {skipped:,} skipped; rerun to retry")
-    return {"wanted": dict(wanted), "have": dict(have), "failed": failed, "skipped": skipped}
+    return {"wanted": dict(wanted), "have": dict(have), "failed": failed, "skipped": skipped,
+            "disallowed": disallowed}

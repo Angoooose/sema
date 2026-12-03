@@ -17,9 +17,7 @@ from pathlib import Path
 import httpx
 import pyoxigraph as ox
 
-USER_AGENT = "sema/0.1 (coin type research; non-commercial)"
-PAUSE = 2.0                 # seconds between queries
-
+from .. import polite
 
 PREFIXES = """
 PREFIX nmo: <http://nomisma.org/ontology#>
@@ -78,22 +76,27 @@ def clean_turtle(text: str) -> str:
 
 
 class Fetcher:
-    """Cached GETs to Nomisma, one at a time. Opened only when something is missing."""
+    """Cached GETs to Nomisma, through polite.Hosts. Opened only when something is missing."""
 
-    def __init__(self, config: dict, refresh: bool = False) -> None:
+    def __init__(self, config: dict, refresh: bool = False, env_file: Path = Path(".env")) -> None:
         self.endpoint = config["nomisma"]["endpoint"]
         self.dump = config["nomisma"]["dump"]
-        self.refresh = refresh
-        self._client: httpx.Client | None = None
+        self.refresh, self.env_file = refresh, env_file
+        self._hosts: polite.Hosts | None = None
 
     def _get(self, url: str, params: dict | None = None, accept: str | None = None) -> str:
-        if self._client is None:
-            self._client = httpx.Client(timeout=httpx.Timeout(600.0, connect=30.0), follow_redirects=True,
-                                        headers={"User-Agent": USER_AGENT})
+        if self._hosts is None:
+            agent = polite.user_agent(self.env_file)
+            client = httpx.Client(timeout=httpx.Timeout(600.0, connect=30.0), follow_redirects=True,
+                                  headers={"User-Agent": agent})
+            self._hosts = polite.Hosts(client, agent, delay=2.0)
+        if params:
+            url = str(httpx.URL(url, params=params))
+        if not self._hosts.allowed(url):
+            raise SystemExit(f"{url} is disallowed by its host's robots.txt")
         for attempt in range(4):
             try:
-                time.sleep(PAUSE)
-                response = self._client.get(url, params=params, headers={"Accept": accept} if accept else None)
+                response = self._hosts.get(url, headers={"Accept": accept} if accept else None)
                 response.raise_for_status()
                 return response.text
             except httpx.HTTPError:

@@ -7,6 +7,22 @@ How each step works is described at the top of its module in `src/sema/`.
 Requires [uv](https://docs.astral.sh/uv/). Training uses an NVIDIA GPU or Apple Metal if there
 is one.
 
+## Fetching politely
+
+`sema data` and `sema download` fetch from museum and university servers that are paid for by
+the people who run them. Before you run either at scale, write to the collections you will
+fetch from. Then set your own user agent, with a way to reach you, in the environment or in
+`ml/.env`:
+
+```sh
+SEMA_USER_AGENT='my-coin-project/1.0 (coin photo research; me@example.com)'
+```
+
+Nothing is fetched without it. Each server is asked one request at a time, at most one a second
+(longer if its robots.txt sets a Crawl-delay), and nothing its robots.txt disallows is fetched.
+Everything fetched is kept, so a rerun only fetches what is missing. At this pace the largest
+collection takes most of a day.
+
 ## Data
 
 ```sh

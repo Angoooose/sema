@@ -708,3 +708,43 @@ def test_upload_tags_the_release_and_checks_every_file(tmp_path, monkeypatch):
         hub.upload(out, "realangoose/sema", api=_FakeHub(), log=lambda *a: None)
     with pytest.raises(SystemExit, match="run `sema release`"):
         hub.upload(tmp_path, "realangoose/sema", api=_FakeHub(), log=lambda *a: None)
+
+
+def test_fetching_needs_the_runners_own_user_agent(tmp_path, monkeypatch):
+    import pytest
+
+    from sema import polite
+
+    monkeypatch.delenv(polite.ENV, raising=False)
+    with pytest.raises(SystemExit, match="Set SEMA_USER_AGENT"):
+        polite.user_agent(tmp_path / ".env")
+    monkeypatch.setenv(polite.ENV, "coins/1.0")
+    with pytest.raises(SystemExit, match="email address or a URL"):
+        polite.user_agent(tmp_path / ".env")
+    monkeypatch.delenv(polite.ENV)
+    (tmp_path / ".env").write_text("SEMA_USER_AGENT='coins/1.0 (research; me@example.com)'\n")
+    assert polite.user_agent(tmp_path / ".env") == "coins/1.0 (research; me@example.com)"
+
+
+def test_hosts_follow_robots_txt_and_are_asked_one_at_a_time(monkeypatch):
+    import httpx
+
+    from sema import polite
+
+    asked = []
+
+    def answer(request):
+        asked.append(request.url.path)
+        if request.url.path == "/robots.txt":
+            return httpx.Response(200, text="User-agent: *\nDisallow: /private/\n")
+        return httpx.Response(200, content=b"ok")
+
+    slept = []
+    monkeypatch.setattr(polite.time, "sleep", slept.append)
+    hosts = polite.Hosts(httpx.Client(transport=httpx.MockTransport(answer)), "coins/1.0 (me@example.com)")
+    assert hosts.allowed("https://museum.example/coins/1.jpg")
+    assert not hosts.allowed("https://museum.example/private/2.jpg")
+    hosts.get("https://museum.example/coins/1.jpg")
+    hosts.get("https://museum.example/coins/3.jpg")
+    assert asked == ["/robots.txt", "/coins/1.jpg", "/coins/3.jpg"]      # robots.txt read once
+    assert len(slept) == 2 and all(0 < s <= polite.DELAY for s in slept)
