@@ -1,0 +1,39 @@
+---
+import "@/styles/global.css"
+import { HUB } from "@/lib/facts"
+
+interface Props {
+  title: string
+  description: string
+  page: "home" | "about"
+}
+const { title, description, page } = Astro.props
+// Header links darken on hover instead of underlining.
+const nav = "text-neutral-500 hover:text-neutral-950 hover:no-underline"
+---
+
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>{title}</title>
+    <meta name="description" content={description} />
+    <link rel="canonical" href={new URL(Astro.url.pathname, Astro.site)} />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+  </head>
+  <body>
+    <div class="px-6 py-16">
+      <div class:list={["mx-auto flex max-w-160 flex-col", page === "about" ? "gap-14" : "gap-8"]}>
+        <header class="flex items-baseline justify-between gap-4 border-b border-rule pb-4">
+          <a href="/" class="text-2xl/tight font-semibold tracking-[-0.03em] hover:no-underline">Sema</a>
+          <nav class="flex gap-5 text-sm">
+            <a href="/about" class={page === "about" ? "hover:no-underline" : nav} aria-current={page === "about" ? "page" : undefined}>How it works</a>
+            <a href={HUB} target="_blank" rel="noopener" class={nav}>Model ↗</a>
+          </nav>
+        </header>
+        <slot />
+      </div>
+    </div>
+  </body>
+</html>

@@ -1,0 +1,41 @@
+@import "tailwindcss";
+@import "@fontsource-variable/mona-sans/wght.css";
+
+@theme {
+  --font-sans: "Mona Sans Variable", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  /* The faint rules between rows, between neutral-100 and neutral-200. */
+  --color-rule: #f0f0f0;
+  --color-hover: #f4f4f4;
+}
+
+/* Dark mode follows the system setting. The palette the site uses is remapped here, so every
+   neutral-* class (and white, rule, hover) flips together: light and dark swap, and the greys
+   in between are chosen to keep text readable on a dark page. */
+:root {
+  color-scheme: light dark;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --color-white: #0a0a0a;
+    --color-neutral-50: #171717;
+    --color-neutral-200: #262626;
+    --color-neutral-300: #404040;
+    --color-neutral-400: #737373;
+    --color-neutral-500: #a3a3a3;
+    --color-neutral-600: #b8b8b8;
+    --color-neutral-700: #d4d4d4;
+    --color-neutral-800: #e5e5e5;
+    --color-neutral-950: #fafafa;
+    --color-rule: #1f1f1f;
+    --color-hover: #1a1a1a;
+  }
+}
+
+@layer base {
+  body {
+    @apply bg-white font-sans text-[15px] leading-normal text-neutral-950 antialiased;
+  }
+  a {
+    @apply underline-offset-3 hover:underline;
+  }
+}

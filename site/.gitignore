@@ -1,0 +1,8 @@
+dist/
+.astro/
+node_modules/
+.wrangler/
+.DS_Store
+public/sema-dev/
+# Written by `sema types` for each release and deployed with it, like the model.
+public/types/

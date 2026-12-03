@@ -1,0 +1,138 @@
+---
+import Base from "@/layouts/Base.astro"
+import { CODE, HUB, OTHERS, RELEASE, TRAINED_ON, megabytes, percent } from "@/lib/facts"
+
+const r = RELEASE
+const n = (x: number) => x.toLocaleString("en-GB")
+const scores = [
+  { share: r.graded.typeTop1, label: "Right type first" },
+  { share: r.graded.typeTop10, label: "Right type in the top ten" },
+  { share: r.graded.designTop10, label: "Right design in the top ten" },
+]
+const models = [
+  ["Job", "Reads your photos", "Built the index of types"],
+  ["Runs", "In your browser", "Once, before the release"],
+  ["Built on", r.small.backbone, r.base.backbone],
+  ["Trained on", "Learned from Base", `${n(r.training.coins)} coins from ${r.training.collections} collections`],
+  ["Image size", `${r.small.resolution} px`, `${r.base.resolution} px`],
+  ["File", megabytes(r.small.bytes), megabytes(r.base.bytes)],
+]
+const sources = [...TRAINED_ON.map((c) => ({ ...c, other: false })), { name: `${OTHERS.collections} other collections`, coins: OTHERS.coins, other: true }]
+const h2 = "font-semibold"
+const quiet = "leading-relaxed text-neutral-500"
+const link = "text-neutral-700 underline"
+---
+
+<Base page="about" title="How it works · Sema" description="How Sema identifies coins, how well it does, and where its photographs and type data come from.">
+  <section class="flex flex-col gap-6">
+    <h1 class="text-xl font-semibold tracking-[-0.02em]">How it works</h1>
+    <p class="leading-relaxed">
+      Sema uses two models. The larger one, Sema Base, was run over photos of every coin type to build an index. The smaller one, Sema Small, runs in your browser. It reads your photos and searches that index, so they never leave your device.
+    </p>
+  </section>
+
+  <section class="flex flex-col gap-5">
+    <h2 class={h2}>How well it works</h2>
+    <p class={quiet}>
+      Tested on {n(r.graded.coins)} coins from {r.graded.collections} collections it never trained on, each searched among all {n(r.types)} types using both sides.
+    </p>
+    <div class="grid grid-cols-3 gap-6">
+      {
+        scores.map((s) => (
+          <div class="flex flex-col gap-2.5">
+            <span class="text-[32px]/none font-medium tracking-[-0.03em]">{percent(s.share)}</span>
+            <span aria-hidden="true" class="relative block h-[3px] bg-rule">
+              <span class="absolute inset-y-0 left-0 bg-neutral-950" style={`width: ${s.share * 100}%`} />
+            </span>
+            <span class="text-[13px] text-neutral-500">{s.label}</span>
+          </div>
+        ))
+      }
+    </div>
+    <p class={quiet}>Many types differ only in a small mark a photo may not show, so check the legend before relying on a match. Phone photos do somewhat worse.</p>
+  </section>
+
+  <section class="flex flex-col gap-4">
+    <h2 class={h2}>The two models</h2>
+    <table class="w-full border-collapse text-left text-sm">
+      <thead>
+        <tr class="border-b border-neutral-950">
+          <th scope="col" class="w-30 pr-4 pb-2 font-normal"><span class="sr-only">Detail</span></th>
+          <th scope="col" class="pr-4 pb-2 font-semibold">Sema 1 Small</th>
+          <th scope="col" class="pb-2 font-semibold">Sema 1 Base</th>
+        </tr>
+      </thead>
+      <tbody>
+        {
+          models.map(([label, small, base]) => (
+            <tr class="border-b border-rule align-baseline">
+              <th scope="row" class="py-2.5 pr-4 font-normal text-neutral-500">{label}</th>
+              <td class="py-2.5 pr-4">{small}</td>
+              <td class="py-2.5">{base}</td>
+            </tr>
+          ))
+        }
+      </tbody>
+    </table>
+  </section>
+
+  <section class="flex flex-col gap-4">
+    <h2 class={h2}>Where the photos come from</h2>
+    <p class={quiet}>Training photos, by collection. Types and their descriptions come from OCRE, CRRO and the other catalogues of the American Numismatic Society.</p>
+    <table class="w-full border-collapse text-sm">
+      <tbody>
+        {
+          sources.map((c, i) => {
+            const share = c.coins / r.training.coins
+            return (
+              <tr class:list={["border-b border-rule", i === 0 && "border-t border-t-neutral-950"]}>
+                <td class:list={["py-2.5 pr-4", c.other && "text-neutral-500"]}>{c.name}</td>
+                <td class="w-24 py-2.5 pr-4 sm:w-40">
+                  <span aria-hidden="true" class="relative block h-[3px] bg-rule">
+                    <span class:list={["absolute inset-y-0 left-0", c.other ? "bg-neutral-400" : "bg-neutral-950"]} style={`width: ${share * 100}%`} />
+                  </span>
+                </td>
+                <td class:list={["w-12 py-2.5 text-right", c.other && "text-neutral-500"]}>{Math.round(share * 100)}%</td>
+              </tr>
+            )
+          })
+        }
+      </tbody>
+    </table>
+  </section>
+
+  <section class="flex flex-col gap-4">
+    <h2 class={h2}>Use it yourself</h2>
+    <p class={quiet}>The weights and index are free under CC BY-NC-SA 4.0: credit the collections, don’t use them commercially, and share what you make under the same licence.</p>
+    <div class="flex flex-wrap gap-3">
+      <a href={HUB} target="_blank" rel="noopener" class="inline-flex h-10 items-center rounded-sm border border-neutral-200 px-4 text-sm hover:bg-neutral-50 hover:no-underline">Weights on Hugging Face ↗</a>
+      <a href={CODE} target="_blank" rel="noopener" class="inline-flex h-10 items-center rounded-sm border border-neutral-200 px-4 text-sm hover:bg-neutral-50 hover:no-underline">Training code ↗</a>
+    </div>
+  </section>
+
+  <section id="credits" class="flex scroll-mt-8 flex-col gap-4">
+    <h2 class={h2}>Credits and licences</h2>
+    <p class={quiet}>Sema is built entirely on coin records and photos that museums, universities and catalogue editors have published online. Thank you to all of them.</p>
+    <dl class="grid grid-cols-1 gap-x-4 gap-y-1 border-t border-neutral-950 pt-4 text-sm/relaxed sm:grid-cols-[140px_minmax(0,1fr)] sm:gap-y-4 [&_dd]:mb-3 sm:[&_dd]:mb-0">
+      <dt class="text-neutral-500">Coin types</dt>
+      <dd>
+        Every type, with its name, description, portrait, denomination and mint, is from <a href="https://numismatics.org/ocre/">OCRE</a>, <a href="https://numismatics.org/crro/">CRRO</a>, PELLA, AGCO, SCO, PCO and BIGR of the <a href="https://numismatics.org">American Numismatic Society</a>, and <a href="https://greekcoinage.org/iris/">IRIS</a> of the University of Oxford, published through <a href="https://nomisma.org">Nomisma.org</a>. ODbL; Nomisma under CC BY 4.0.
+      </dd>
+      <dt class="text-neutral-500">Trained on</dt>
+      <dd>
+        Photographs from the American Numismatic Society and its SITNAM archive (US fair use), the Kunsthistorisches Museum Vienna (CC BY-NC-SA 3.0 AT), the University of Freiburg, De Nederlandsche Bank (CC BY-NC 4.0), Heidelberg University (CC BY-NC-SA 4.0) and 25 other coin cabinets, mostly at German universities. Each was chosen on its photographs’ own terms; none of the photographs ships with Sema.
+      </dd>
+      <dt class="text-neutral-500">Tested on</dt>
+      <dd>
+        Princeton University, the University of Bonn, TU Freiberg, the Gallo-Roman Museum Tongeren, the Fralin Museum of Art, the Art Institute of Chicago, the University of Cologne, the Centre d’Études Alexandrines and the Metropolitan Museum of Art. Never trained on or released.
+      </dd>
+      <dt class="text-neutral-500">Built with</dt>
+      <dd>DINOv2 by Meta and timm (Apache 2.0), ONNX Runtime Web (MIT), Mona Sans (OFL).</dd>
+      <dt class="text-neutral-500">Licences</dt>
+      <dd>Weights and index CC BY-NC-SA 4.0. Code MIT. Photographs stay with their collections, under each one’s terms.</dd>
+    </dl>
+    <p class={quiet}>
+      <a href={`${HUB}/blob/main/LICENSE`} target="_blank" rel="noopener" class={link}>Every collection and its terms</a> are listed in the model’s licence. If you hold the rights to photographs used here and want them left out, <a href={`${CODE}/issues`} class={link}>open an issue</a>.
+    </p>
+  </section>
+</Base>
