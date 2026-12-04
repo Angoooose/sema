@@ -5,10 +5,12 @@
   "license": "MIT",
   "scripts": {
     "dev": "astro dev",
-    "build": "astro build",
+    "build": "node scripts/release.mjs check && astro build && node scripts/release.mjs check-dist",
     "preview": "astro preview",
     "check": "astro check",
-    "test": "vitest run"
+    "test": "vitest run",
+    "release:add": "node scripts/release.mjs add",
+    "deploy": "npm run build && wrangler pages deploy dist --project-name sema --branch main"
   },
   "dependencies": {
     "@astrojs/react": "^7.1.10",
@@ -25,6 +27,7 @@
   "devDependencies": {
     "@astrojs/check": "^0.9.12",
     "typescript": "^6.0.3",
-    "vitest": "^5.1.2"
+    "vitest": "^5.1.2",
+    "wrangler": "^4.173.1"
   }
 }

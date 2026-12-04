@@ -213,7 +213,7 @@ def main() -> None:
     typing = commands.add_parser("types", parents=[common],
                                  help="write what the site shows for each type in a release's index")
     typing.add_argument("index", help="the release's index.json")
-    typing.add_argument("--out", default="../site/public/types/1.0",
+    typing.add_argument("--out", default="../site/public/sema/1.0/types",
                         help="where the files go (default %(default)s)")
     typing.add_argument("--config", default="collections.yaml")
     typing.set_defaults(run=_types)

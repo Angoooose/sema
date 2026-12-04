@@ -7,5 +7,7 @@ import tailwindcss from "@tailwindcss/vite"
 export default defineConfig({
   site: "https://sema.angoose.dev",
   integrations: [react()],
+  // about.html, not about/index.html: Pages serves /about as it is, with no redirect to /about/.
+  build: { format: "file" },
   vite: { plugins: [tailwindcss()] },
 })

@@ -1,10 +1,11 @@
 /*
- * The Sema release the site runs: its model and index, served from R2 under a folder per release.
- * Files under a release never change, so moving to a new release is a change to SEMA_RELEASE.
- * PUBLIC_SEMA_BASE points elsewhere, e.g. at a local copy while developing.
+ * The Sema release the site runs: its model, index and type files, served with the site from
+ * public/sema/<release>/ (scripts/release.mjs puts them there). Files under a release never
+ * change, so moving to a new release is a change to SEMA_RELEASE. PUBLIC_SEMA_BASE serves them
+ * from elsewhere instead, e.g. R2, should a model outgrow Pages' 25 MiB a file.
  */
 export const SEMA_RELEASE = "1.0"
-export const SEMA_BASE: string = import.meta.env.PUBLIC_SEMA_BASE ?? `https://assets.angoose.dev/sema/${SEMA_RELEASE}/`
+export const SEMA_BASE: string = import.meta.env.PUBLIC_SEMA_BASE ?? `/sema/${SEMA_RELEASE}/`
 
 /*
  * Below this top score the page says the match is doubtful. A guess: correct matches have

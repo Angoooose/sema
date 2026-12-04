@@ -3,6 +3,6 @@ dist/
 node_modules/
 .wrangler/
 .DS_Store
-public/sema-dev/
-# Written by `sema types` for each release and deployed with it, like the model.
-public/types/
+# Each release's model, index, licence and type files (`npm run release:add`, `sema types`):
+# deployed with the site, never committed.
+public/sema/

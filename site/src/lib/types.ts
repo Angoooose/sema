@@ -1,9 +1,9 @@
 /*
- * What the page shows for each type: `sema types` writes them to public/types/<release>/, in files
- * of SHARD types in index order, so a match's position finds its record and only the files the
+ * What the page shows for each type: `sema types` writes them to the release's types/ folder, in
+ * files of SHARD types in index order, so a match's position finds its record and only the files the
  * matches fall in are fetched.
  */
-import { SEMA_RELEASE } from "./sema/release"
+import { SEMA_BASE } from "./sema/release"
 
 const SHARD = 1000
 
@@ -27,7 +27,7 @@ const shards = new Map<number, Promise<TypeRecord[]>>()
 function shard(n: number): Promise<TypeRecord[]> {
   let got = shards.get(n)
   if (!got) {
-    got = fetch(`/types/${SEMA_RELEASE}/${n}.json`).then((r) => {
+    got = fetch(`${SEMA_BASE}types/${n}.json`).then((r) => {
       if (!r.ok) throw new Error(`types ${n}: ${r.status}`)
       return r.json()
     })
