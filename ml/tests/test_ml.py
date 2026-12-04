@@ -624,7 +624,10 @@ def test_release_stages_the_hugging_face_folder(tmp_path, monkeypatch):
     assert sorted(p.relative_to(hub).as_posix() for p in hub.rglob("*") if p.is_file()) == [
         "LICENSE", "README.md", "base/config.json", "base/model.safetensors",
         "browser/LICENSE", "browser/index.bin", "browser/index.json", "browser/manifest.json",
-        "browser/model-int8.onnx", "small/config.json", "small/model.safetensors"]
+        "browser/model-int8.onnx", "config.json", "small/config.json", "small/model.safetensors"]
+    told = json.loads((hub / "config.json").read_text())        # what Hugging Face counts downloads by
+    assert told["release"] == "1.0" and told["browser"]["model"] == "browser/model-int8.onnx"
+    assert told["models"]["base"]["weights"] == "base/model.safetensors"
     assert (hub / "browser" / "manifest.json").read_text() == (out / "manifest.json").read_text()
 
     small = load_file(hub / "small" / "model.safetensors")      # timm's names, and the layer apart
@@ -692,10 +695,11 @@ def test_upload_tags_the_release_and_checks_every_file(tmp_path, monkeypatch):
     out = tmp_path / "20261126-223738-export"
     fake = _FakeHub()
     done = hub.upload(out, "realangoose/sema", api=fake, log=lambda *a: None)
-    assert done["tag"] == "v1.0" and done["files"] == 11 and fake.calls[-1] == "tag v1.0 at abc123"
+    assert done["tag"] == "v1.0" and done["files"] == 12 and fake.calls[-1] == "tag v1.0 at abc123"
     card = (out / "hub" / "README.md").read_text()
     assert card.count('snapshot_download("realangoose/sema", revision="v1.0"') == 2   # each example fetches its own files
-    assert 'allow_patterns="base/*")\nweights = load_file(f"{folder}/base/model.safetensors")' in card
+    assert card.count('allow_patterns=["config.json", ') == 2
+    assert 'allow_patterns=["config.json", "base/*"])\nweights = load_file(f"{folder}/base/model.safetensors")' in card
 
     with pytest.raises(SystemExit, match="already has v1.0"):        # a release never changes
         hub.upload(out, "realangoose/sema", api=fake, log=lambda *a: None)

@@ -12,6 +12,8 @@ from different places:
 The repo's layout:
 
     README.md          the model card
+    config.json        what the release holds and where (Hugging Face counts a download each
+                       time this file is fetched, so the card's examples always fetch it)
     LICENSE            CC BY-NC-SA 4.0, crediting the collections trained on
     browser/           the release as the site serves it (assets.angoose.dev/sema/<release>/):
                        the small model in ONNX, the search index, manifest.json and LICENSE
@@ -61,6 +63,20 @@ def weights_file(best: Path, out: Path, metadata: dict[str, str]) -> dict:
             "weights": "model.safetensors"}
 
 
+def release_config(manifest: dict, configs: dict) -> dict:
+    """The repo's own config.json: the release, the browser's files, and each model's folder."""
+    model, index = manifest["model"], manifest["index"]
+    return {"name": manifest["name"], "release": manifest["release"],
+            "licence": manifest["licence"]["name"],
+            "browser": {"model": f"{BROWSER}/{model['file']}", "index": f"{BROWSER}/{index['data']}",
+                        "layout": f"{BROWSER}/{index['layout']}", "manifest": f"{BROWSER}/manifest.json",
+                        "resolution": model["resolution"], "index_built_by": index["built_by"],
+                        "types": index["types"]},
+            "models": {size: {"name": c["name"], "timm_model": c["timm_model"], "img_size": c["img_size"],
+                              "weights": f"{size}/model.safetensors", "config": f"{size}/config.json"}
+                       for size, c in configs.items()}}
+
+
 def stage(export_dir: Path, manifest: dict, report: dict, collections: list[dict],
           small: Path, base: Path | None) -> Path:
     """Write export_dir/hub/ for `upload`. `manifest` is the release's, already written with its
@@ -83,6 +99,8 @@ def stage(export_dir: Path, manifest: dict, report: dict, collections: list[dict
         configs[size] = {"name": name, **weights_file(best, hub / size / "model.safetensors",
                                                       {"name": name, "release": release})}
         (hub / size / "config.json").write_text(json.dumps(configs[size], indent=2) + "\n", encoding="utf-8", newline="\n")
+    (hub / "config.json").write_text(json.dumps(release_config(manifest, configs), indent=2) + "\n",
+                                     encoding="utf-8", newline="\n")
     (hub / "README.md").write_text(model_card(manifest, report, collections, configs), encoding="utf-8", newline="\n")
     return hub
 
@@ -106,9 +124,8 @@ def model_card(manifest: dict, report: dict, collections: list[dict], configs: d
         "",
         f"# {manifest['name']} {release}",
         "",
-        "Sema identifies the type of an ancient coin from a photograph of one side. It runs at",
-        "[sema.angoose.dev](https://sema.angoose.dev), using the coin types and museum photographs of",
-        "Nomisma.org and the museum collections linked to it.",
+        "Sema identifies the type of an ancient coin from a photograph of one side. It uses the coin types and",
+        "museum photographs of Nomisma.org and the museum collections linked to it.",
         "",
         f"It is two models fine-tuned from DINOv2. **{model['name']}** turns a photograph into a vector,",
         f"and is small enough to run in a web browser. The **search index** holds one vector for each",
@@ -124,6 +141,7 @@ def model_card(manifest: dict, report: dict, collections: list[dict], configs: d
         f"| `{BROWSER}/{manifest['index']['data']}`, `{BROWSER}/{manifest['index']['layout']}` | "
         "the search index, product-quantised, and how to read it |",
         f"| `{BROWSER}/manifest.json` | the release: every file's size and sha256 |",
+        "| `config.json` | what the release holds and where |",
     ]
     for size, c in configs.items():
         what = f"{c['name']}: `{c['timm_model']}` at {c['img_size']}px"
@@ -132,7 +150,7 @@ def model_card(manifest: dict, report: dict, collections: list[dict], configs: d
         lines.append(f"| `{size}/model.safetensors`, `{size}/config.json` | {what} |")
     lines += [
         "",
-        f"The `{BROWSER}/` folder is the release exactly as sema.angoose.dev serves it. Its index can",
+        f"The `{BROWSER}/` folder is the release exactly as Sema's website serves it. Its index can",
         f"only be searched with the ONNX model next to it, which ends with the same turn. The",
         "safetensors weights give the models' raw vectors, for further training or other uses.",
         "",
@@ -163,7 +181,7 @@ def model_card(manifest: dict, report: dict, collections: list[dict], configs: d
         "from huggingface_hub import snapshot_download",
         "from PIL import Image",
         "",
-        f'folder = snapshot_download("{REPO_PLACEHOLDER}", revision="v{release}", allow_patterns="{BROWSER}/*")',
+        f'folder = snapshot_download("{REPO_PLACEHOLDER}", revision="v{release}", allow_patterns=["config.json", "{BROWSER}/*"])',
         f'model = onnxruntime.InferenceSession(f"{{folder}}/{BROWSER}/{model["file"]}")',
         f'layout = json.load(open(f"{{folder}}/{BROWSER}/{manifest["index"]["layout"]}"))',
         f'raw = open(f"{{folder}}/{BROWSER}/{manifest["index"]["data"]}", "rb").read()',
@@ -195,7 +213,7 @@ def model_card(manifest: dict, report: dict, collections: list[dict], configs: d
         "from huggingface_hub import snapshot_download",
         "from safetensors.torch import load_file",
         "",
-        f'folder = snapshot_download("{REPO_PLACEHOLDER}", revision="v{release}", allow_patterns="{shown}/*")',
+        f'folder = snapshot_download("{REPO_PLACEHOLDER}", revision="v{release}", allow_patterns=["config.json", "{shown}/*"])',
         f'weights = load_file(f"{{folder}}/{shown}/model.safetensors")',
         f'model = timm.create_model("{configs[shown]["timm_model"]}", pretrained=False, '
         f'num_classes=0, img_size={configs[shown]["img_size"]})',
